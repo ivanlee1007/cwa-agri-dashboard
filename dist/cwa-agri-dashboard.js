@@ -1,4 +1,17 @@
 class CwaAgriReportCard extends HTMLElement {
+  static getStubConfig(hass) {
+    const ids = Object.keys(hass?.states ?? {});
+    const entity =
+      ids.find((id) => id === 'sensor.cwa_agri_report') ||
+      ids.find((id) => /^sensor\./.test(id) && /cwa.*agri|agri.*report/i.test(id)) ||
+      'sensor.cwa_agri_report';
+    return { entity, title: '農業氣象報告 v5.1', days: 7 };
+  }
+
+  static getConfigElement() {
+    return document.createElement('cwa-agri-report-card-editor');
+  }
+
   setConfig(config) {
     this.config = {
       entity: 'sensor.cwa_agri_report',
@@ -365,7 +378,69 @@ class CwaAgriReportCard extends HTMLElement {
   }
 }
 
+class CwaAgriReportCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._config = {};
+  }
+
+  setConfig(config) {
+    this._config = { entity: 'sensor.cwa_agri_report', title: '農業氣象報告 v5.1', days: 7, ...config };
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  _dispatch() {
+    this.dispatchEvent(new CustomEvent('config-changed', {
+      detail: { config: { type: 'custom:cwa-agri-report-card', ...this._config } },
+      bubbles: true, composed: true,
+    }));
+  }
+
+  _render() {
+    if (!this.shadowRoot) return;
+    const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const sensors = Object.keys(this._hass?.states ?? {})
+      .filter((id) => id.startsWith('sensor.')).sort();
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        .row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+        label { font-weight: 500; }
+        input, select { padding: 8px; border: 1px solid var(--divider-color); border-radius: 8px;
+          background: var(--card-background-color); color: var(--primary-text-color); }
+      </style>
+      <div class="row"><label>Entity</label>
+        ${customElements.get('ha-entity-picker')
+          ? `<ha-entity-picker value="${esc(this._config.entity)}"></ha-entity-picker>`
+          : `<select id="entity">${sensors.map((id) => `<option value="${esc(id)}" ${id === this._config.entity ? 'selected' : ''}>${esc(id)}</option>`).join('')}</select>`}
+      </div>
+      <div class="row"><label>標題</label><input id="title" value="${esc(this._config.title)}"></div>
+      <div class="row"><label>預報天數</label><input id="days" type="number" min="1" max="14" value="${this._config.days}"></div>`;
+    const picker = this.shadowRoot.querySelector('ha-entity-picker');
+    if (picker) {
+      picker.hass = this._hass;
+      picker.value = this._config.entity;
+      picker.includeDomain = ['sensor'];
+      picker.addEventListener('value-changed', (e) => { this._config.entity = e.detail.value; this._dispatch(); });
+    } else {
+      this.shadowRoot.querySelector('#entity')?.addEventListener('change', (e) => { this._config.entity = e.target.value; this._dispatch(); });
+    }
+    this.shadowRoot.querySelector('#title')?.addEventListener('input', (e) => { this._config.title = e.target.value; this._dispatch(); });
+    this.shadowRoot.querySelector('#days')?.addEventListener('change', (e) => {
+      const n = Number.parseInt(e.target.value, 10);
+      if (Number.isFinite(n)) { this._config.days = Math.min(14, Math.max(1, n)); this._dispatch(); }
+    });
+  }
+}
+
 customElements.define('cwa-agri-report-card', CwaAgriReportCard);
+customElements.define('cwa-agri-report-card-editor', CwaAgriReportCardEditor);
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: 'cwa-agri-report-card',
